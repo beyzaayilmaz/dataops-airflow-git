@@ -1,7 +1,7 @@
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
-from pyspark.sql.types import *
+from pyspark.sql.types import FloatType, IntegerType
 
 
 def build_spark_session() -> SparkSession:
@@ -23,85 +23,39 @@ def build_spark_session() -> SparkSession:
     )
 
 
-def clean_currency_col(df, col_name: str):
-    if col_name not in df.columns:
-        return df
-    cleaned = F.regexp_replace(F.trim(F.col(col_name).cast("string")), r"[^0-9.\-]", "")
-    return df.withColumn(
-        col_name,
-        F.when(cleaned.rlike(r"^-?\d+(\.\d+)?$"), cleaned.cast(DoubleType())).otherwise(None),
-    )
-
-
 def clean_transactions(df):
-    # 1. Tüm string kolonlarda baştaki/sondaki boşlukları temizle ve boş/anlamsız değerleri null yap
-    for field in df.schema.fields:
-        if field.dataType.simpleString() == "string":
-            trimmed = F.trim(F.col(field.name))
-            df = df.withColumn(
-                field.name,
-                F.when(
-                    trimmed.isNull()
-                    | (trimmed == "")
-                    | F.lower(trimmed).isin("null", "none", "nan", "na"),
-                    None,
-                ).otherwise(trimmed),
-            )
-
-    # 2. Tamamen boş satırları ve birebir mükerrerleri kaldır
-    df = df.dropna(how="all").dropDuplicates()
-
-    # 3. STORE_ID & STORE_LOCATION temizliği (sonundaki özel/fazla karakterleri ayıkla)
-    if "STORE_ID" in df.columns:
-        df = df.withColumn("STORE_ID", F.regexp_replace(F.col("STORE_ID"), r"[^A-Za-z0-9]", ""))
-
-    if "STORE_LOCATION" in df.columns:
-        # Örneğin "New York(" veya "New York!" gibi sonda kalan sembolleri temizle
-        df = df.withColumn(
+    df_transformed = (
+        df.withColumn(
             "STORE_LOCATION",
-            F.trim(F.regexp_replace(F.col("STORE_LOCATION"), r"[^A-Za-z\s\-]+$", "")),
+            F.regexp_replace(F.col("STORE_LOCATION"), "[^a-zA-Z0-9]+$", ""),
         )
-
-    # 4. PRODUCT_CATEGORY ve PRODUCT_ID temizliği
-    if "PRODUCT_CATEGORY" in df.columns:
-        df = df.withColumn(
-            "PRODUCT_CATEGORY",
-            F.trim(F.regexp_replace(F.col("PRODUCT_CATEGORY"), r"[^A-Za-z0-9\s&/-]", "")),
-        )
-
-    if "PRODUCT_ID" in df.columns:
-        # Satırlarda sondaki harf/sembol (ör: 72619323C, 52503356^) görüldüğü için
-        # sayısal ID kısmını koruyup sondaki ek karakterleri temizleyelim (gerekirse tam ID'yi ayrıca tutabilirsiniz)
-        df = df.withColumn(
+        .withColumn(
             "PRODUCT_ID",
-            F.regexp_replace(F.col("PRODUCT_ID"), r"[^0-9]", ""),
+            F.regexp_replace(F.col("PRODUCT_ID"), "[^0-9]", "").cast(IntegerType()),
         )
-
-    # 5. Tutar kolonları ($ işaretini kaldırıp DoubleType'a çevir)
-    for price_col in ["MRP", "CP", "DISCOUNT", "SP"]:
-        df = clean_currency_col(df, price_col)
-
-    # Temel tutar mantık kontrolleri (negatif veya boş tutarları ele)
-    for required_num in ["MRP", "CP", "SP"]:
-        if required_num in df.columns:
-            df = df.filter(F.col(required_num).isNotNull() & (F.col(required_num) >= 0))
-
-    if "DISCOUNT" in df.columns:
-        df = df.filter(F.col("DISCOUNT").isNull() | (F.col("DISCOUNT") >= 0))
-
-    # 6. Date kolonunu standart tarihe çevir
-    if "Date" in df.columns:
-        df = df.withColumn(
+        .withColumn(
+            "MRP",
+            F.regexp_replace(F.col("MRP"), "[\\$]", "").cast(FloatType()),
+        )
+        .withColumn(
+            "CP",
+            F.regexp_replace(F.col("CP"), "[\\$]", "").cast(FloatType()),
+        )
+        .withColumn(
+            "DISCOUNT",
+            F.regexp_replace(F.col("DISCOUNT"), "[\\$]", "").cast(FloatType()),
+        )
+        .withColumn(
+            "SP",
+            F.regexp_replace(F.col("SP"), "[\\$]", "").cast(FloatType()),
+        )
+        .withColumn(
             "Date",
-            F.coalesce(
-                F.to_date(F.col("Date"), "yyyy-MM-dd"),
-                F.to_date(F.col("Date"), "dd/MM/yyyy"),
-                F.to_date(F.col("Date"), "MM/dd/yyyy"),
-            ),
-        ).filter(F.col("Date").isNotNull())
-
-    df = df.withColumn("cleaned_at", F.current_timestamp())
-    return df
+            F.to_date(F.col("Date"), "yyyy-MM-dd"),
+        )
+        .withColumn("cleaned_at", F.current_timestamp())
+    )
+    return df_transformed
 
 
 def write_to_postgres(df) -> None:
