@@ -6,16 +6,13 @@ This project builds a DataOps pipeline that cleans a dirty dataset stored in obj
 
 ## Architecture
 
-```
-[dev branch] --(Pull Request & Merge)--> [main branch (GitHub)]
-                                               │
-              ┌────────────────────────────────┴────────────────────────────────┐
-              ▼ GitDagBundle (every 30 s)                                       ▼ SSHOperator: git fetch/reset + spark-submit
-[Airflow: dag-processor / scheduler] ───────SSH───────▶ [spark_client: PySpark]
-                                                              │
-                                     ┌────────────────────────┴────────────────────────┐
-                                     ▼ Read                                            ▼ Full load
-                       [RustFS: dataops-bronze/raw/]          [PostgreSQL: traindb.public.clean_data_transactions]
+```mermaid
+flowchart TD
+    A["dev branch"] -->|"Pull Request & Merge"| B["main branch (GitHub)"]
+    B -->|"GitDagBundle reads dags/ every 30 s"| C["Airflow 3<br/>dag-processor + scheduler"]
+    C -->|"SSHOperator, every 5 min<br/>runs only on a new main commit"| D["spark_client<br/>git reset to main + spark-submit"]
+    E[("RustFS<br/>dataops-bronze/raw/")] -->|"read raw CSV"| D
+    D -->|"full load"| F[("PostgreSQL<br/>traindb.public.clean_data_transactions")]
 ```
 
 | Component | Role |
