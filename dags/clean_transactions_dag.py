@@ -4,8 +4,10 @@ from airflow import DAG
 from airflow.providers.ssh.operators.ssh import SSHOperator
 
 REPO_DIR = "/dataops/repo"
-# File inside spark_client that stores the last processed commit of main
-LAST_COMMIT_FILE = "/dataops/.last_processed_commit"
+# File inside spark_client that stores the last processed commit of main.
+# It lives in the .git folder because ssh_train can write there, and git ignores
+# unknown files in .git (they survive "git reset --hard").
+LAST_COMMIT_FILE = f"{REPO_DIR}/.git/last_processed_commit"
 # If main has no new commit, the command exits with this code and the task is marked "skipped"
 NO_NEW_COMMIT_EXIT_CODE = 99
 
