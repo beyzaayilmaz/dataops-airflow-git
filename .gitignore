@@ -1,0 +1,15 @@
+# Secrets and local environment
+.env
+config/
+logs/
+plugins/
+
+# Python
+__pycache__/
+*.pyc
+
+# Certificates and data
+*.pem
+*.key
+*.crt
+*.csv
