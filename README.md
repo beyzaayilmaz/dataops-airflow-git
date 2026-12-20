@@ -1,4 +1,4 @@
-# Week14 Homework: DataOps
+# Week14 : DataOps
 
 This project builds a DataOps pipeline that cleans a dirty dataset stored in object storage (RustFS) with PySpark, loads it into PostgreSQL, and runs automatically whenever a change is merged into the `main` branch on GitHub.
 
